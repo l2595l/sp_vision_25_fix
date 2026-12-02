@@ -53,18 +53,22 @@ void MultiThreadDetector::push(cv::Mat img, std::chrono::steady_clock::time_poin
   auto roi = cv::Rect(0, 0, w, h);
   cv::resize(img, input(roi), {w, h});
 
-  auto input_port = compiled_model_.input();
+  auto input_port = compiled_model_.input();  // 保留：用于确认输入端口存在
+  (void)input_port;
   auto infer_request = compiled_model_.create_infer_request();
   ov::Tensor input_tensor(ov::element::u8, {1, 640, 640, 3}, input.data);
 
   infer_request.set_input_tensor(input_tensor);
   infer_request.start_async();
-  queue_.push({img.clone(), t, std::move(infer_request)});
+  // 把 input 一起入队：保证推理期间它不被释放（修 use-after-free）
+  queue_.push({img.clone(), t, std::move(infer_request), std::move(input)});
 }
 
 std::tuple<std::list<Armor>, std::chrono::steady_clock::time_point> MultiThreadDetector::pop()
 {
-  auto [img, t, infer_request] = queue_.pop();
+  // 绑上 input 但不用它：目的是让缓冲区活到 wait() 结束之后
+  auto [img, t, infer_request, input] = queue_.pop();
+  (void)input;
   infer_request.wait();
 
   // postprocess
@@ -82,7 +86,8 @@ std::tuple<std::list<Armor>, std::chrono::steady_clock::time_point> MultiThreadD
 std::tuple<cv::Mat, std::list<Armor>, std::chrono::steady_clock::time_point>
 MultiThreadDetector::debug_pop()
 {
-  auto [img, t, infer_request] = queue_.pop();
+  auto [img, t, infer_request, input] = queue_.pop();
+  (void)input;
   infer_request.wait();
 
   // postprocess

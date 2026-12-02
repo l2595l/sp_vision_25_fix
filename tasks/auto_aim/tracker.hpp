@@ -43,6 +43,11 @@ private:
   std::chrono::steady_clock::time_point last_timestamp_;
   ArmorPriority omni_target_priority_;
 
+  // 画面中心点。用于"优先选靠近画面中心的装甲板"这条策略。
+  // 【优化】原来写死 1440×1080，换相机（mvs/sentry 配置分辨率不同）后策略失效。
+  // 现在从 yaml 的 image_width / image_height 读取，读不到才用 1440×1080 兜底。
+  cv::Point2f img_center_{720.0f, 540.0f};
+
   void state_machine(bool found);
 
   bool set_target(std::list<Armor> & armors, std::chrono::steady_clock::time_point t);

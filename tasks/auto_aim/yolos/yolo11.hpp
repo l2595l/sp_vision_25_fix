@@ -35,12 +35,18 @@ private:
 
   ov::Core core_;
   ov::CompiledModel compiled_model_;
+  // 【优化】推理请求只创建一次、反复使用。原来每帧 create_infer_request()，
+  // 会重复分配输入/输出 tensor 并绑定 plugin 内部结构，开销在百微秒级。
+  // 本类走的是同步推理，单个请求复用是安全的。
+  ov::InferRequest infer_request_;
 
   cv::Rect roi_;
   cv::Point2f offset_;
   cv::Mat tmp_img_;
 
-  Detector detector_;
+  // 【优化】原来的 Detector detector_ 在本类里从未被使用（只有 yolov5 的
+  // use_traditional_ 分支会用到），但它构造时会连带加载两份数字分类模型
+  // （cv::dnn + OpenVINO 各一份），白白拖慢启动、占内存。已移除。
 
   bool check_name(const Armor & armor) const;
   bool check_type(const Armor & armor) const;

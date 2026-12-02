@@ -70,7 +70,8 @@ int main(int argc, char * argv[])
         camera.read(img, t);
         detector.push(img, t);
       } else
-        continue;
+        // 原来这里是 continue 死循环空转，非自瞄模式时白吃一个核（Jetson 上直接发热降频）
+        std::this_thread::sleep_for(1ms);
     }
   });
 
@@ -128,8 +129,11 @@ int main(int argc, char * argv[])
       }
       cboard.send(buff_command);
 
-    } else
+    } else {
+      // 同上：空闲模式不要忙等，让出 CPU
+      std::this_thread::sleep_for(1ms);
       continue;
+    }
   }
 
   detect_thread.join();

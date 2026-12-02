@@ -49,6 +49,13 @@ Tracker::Tracker(const std::string & config_path, Solver & solver)
   // 前哨站单独放宽（因为它转速慢、容易长时间只看到一小块）
   outpost_max_temp_lost_count_ = yaml["outpost_max_temp_lost_count"].as<int>();
   normal_temp_lost_count_ = max_temp_lost_count_;
+
+  // 【优化】画面中心从配置读取。原来写死 1440×1080，换相机后
+  // "优先选靠近画面中心的装甲板"这条策略就失效了。
+  if (yaml["image_width"] && yaml["image_height"]) {
+    img_center_ = cv::Point2f(
+      yaml["image_width"].as<float>() / 2.0f, yaml["image_height"].as<float>() / 2.0f);
+  }
 }
 
 // 当前状态名，供日志/决策模块查询
@@ -84,10 +91,9 @@ std::list<Target> Tracker::track(
   // 第一次排序：按"离画面中心的距离"由近到远
   // 注意这里是 list::sort，是稳定排序，所以它的结果会成为下面那次排序的
   // 次级排序键——"同优先级时，取更靠近画面中心的那个"就是这么实现的
-  armors.sort([](const Armor & a, const Armor & b) {
-    cv::Point2f img_center(1440 / 2, 1080 / 2);  // TODO: 分辨率写死了，换相机会失效
-    auto distance_1 = cv::norm(a.center - img_center);
-    auto distance_2 = cv::norm(b.center - img_center);
+  armors.sort([this](const Armor & a, const Armor & b) {
+    auto distance_1 = cv::norm(a.center - img_center_);
+    auto distance_2 = cv::norm(b.center - img_center_);
     return distance_1 < distance_2;
   });
 
@@ -158,10 +164,9 @@ std::tuple<omniperception::DetectionResult, std::list<Target>> Tracker::track(
   }
 
   // 优先选择靠近图像中心的装甲板
-  armors.sort([](const Armor & a, const Armor & b) {
-    cv::Point2f img_center(1440 / 2, 1080 / 2);  // TODO
-    auto distance_1 = cv::norm(a.center - img_center);
-    auto distance_2 = cv::norm(b.center - img_center);
+  armors.sort([this](const Armor & a, const Armor & b) {
+    auto distance_1 = cv::norm(a.center - img_center_);
+    auto distance_2 = cv::norm(b.center - img_center_);
     return distance_1 < distance_2;
   });
 

@@ -32,9 +32,17 @@ private:
   std::string device_;
   YOLO yolo_;
 
-  tools::ThreadSafeQueue<
-    std::tuple<cv::Mat, std::chrono::steady_clock::time_point, ov::InferRequest>>
-    queue_{16, [] { tools::logger()->debug("[MultiThreadDetector] queue is full!"); }};
+  // 队列元素：<原图, 时间戳, 推理请求, 预处理后的输入图>
+  // 【为什么要带上输入图】ov::Tensor 包装外部内存时不接管所有权。原来 input
+  // 是 push() 的局部变量，start_async() 一返回它就被析构，而推理线程可能还在
+  // 读那块内存 → use-after-free（症状：偶发检测框错位/漏检，极难复现）。
+  // 把 input 一起放进队列，它的生命周期就覆盖了整个异步推理过程。
+  using Frame =
+    std::tuple<cv::Mat, std::chrono::steady_clock::time_point, ov::InferRequest, cv::Mat>;
+  // 模板第二个参数 true = 队列满时丢弃最旧的帧（原来的行为是丢新帧，
+  // 会导致延迟一路堆到 16 帧）；深度同时从 16 降到 3。
+  tools::ThreadSafeQueue<Frame, true> queue_{
+    3, [] { tools::logger()->debug("[MultiThreadDetector] queue is full, drop oldest!"); }};
 };
 
 }  // namespace multithread
