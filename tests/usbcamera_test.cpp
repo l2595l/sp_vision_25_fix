@@ -1,3 +1,12 @@
+// =============================================================================
+// usbcamera_test.cpp —— 单路 USB 相机测试（只出图，不推理）
+//
+// 【用途】接线检查：/dev/video0 能不能开、左右相机识别对不对（看日志里的 left/right）。
+//   ⚠️ 左右判定靠 CAP_PROP_SHARPNESS 的默认值（2=left, 3=right），换摄像头会失效。
+//
+// 【用法】./build/usbcamera_test configs/sentry.yaml -n video0 [-d]
+// =============================================================================
+
 #include "io/usbcamera/usbcamera.hpp"
 
 #include <opencv2/opencv.hpp>

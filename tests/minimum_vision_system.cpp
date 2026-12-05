@@ -1,3 +1,20 @@
+// =============================================================================
+// minimum_vision_system.cpp —— 最小可用视觉系统（最接近实战的精简版）
+//
+// 【和 mt_standard 的区别】
+//   它有 mt_standard 的全部关键要素（相机 + CAN + 检测 + 跟踪 + 瞄准 + 开火），
+//   但砍掉了：打符分支、模式切换、录制、可视化叠加。
+//   所以它是**理解整条链路最短的入口**——150 行看完就知道比赛程序在干什么。
+//
+// 【结构】双线程：
+//   detect_thread : camera.read → detector.push（异步推理）
+//   主线程        : detector.pop → tracker.track → shooter.shoot → cboard.send
+//
+// 【用法】./build/minimum_vision_system configs/standard3.yaml
+//
+// ⚠️ 这个程序会**真的发指令并开火**。上台架测试时先把弹仓清空。
+// =============================================================================
+
 #include <chrono>
 #include <opencv2/opencv.hpp>
 #include <thread>

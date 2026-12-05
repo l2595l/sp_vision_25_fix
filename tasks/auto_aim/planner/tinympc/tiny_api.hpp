@@ -1,3 +1,18 @@
+// =============================================================================
+// tinympc/tiny_api.hpp —— 【第三方代码（CMU TinyMPC）】
+//
+// 对外接口层。本项目只用到 5 个函数（见 planner.cpp）：
+//   tiny_setup            : 一次性分配并编译问题（A/B/Q/R/N/xmin/xmax/umin/umax）
+//   tiny_set_x0           : 设置初值 x0
+//   tiny_set_x_ref        : 设置参考轨迹
+//   tiny_set_bound_constraints : 设置状态/控制上下界
+//   tiny_solve            : 求解，结果在 solver->solution 里
+//
+// ⚠️ tiny_setup 返回的是**裸指针 TinySolver***，没有配套的 destroy 函数被调用，
+//    所以每次构造 Planner 都会泄漏两块求解器（自瞄的 yaw / pitch 各一块）。
+//    求解器只在启动时构造一次，泄漏量固定，不会累积——但严格说是资源泄漏。
+// =============================================================================
+
 #pragma once
 
 #include <iostream>

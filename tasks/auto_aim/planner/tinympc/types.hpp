@@ -1,3 +1,19 @@
+// =============================================================================
+// tinympc/types.hpp —— 【第三方代码，非本项目原创】
+//
+// TinyMPC：卡内基梅隆大学的嵌入式 MPC 求解器（ICRA 2024，Nguyen K. 等）。
+// 本项目把它整包 vendored 进来，用于 planner/planner.cpp 的轨迹求解。
+//
+// 【只改了一处】把 Eigen 的容器换成了固定尺寸的别名（tinyVector / tinyMatrix），
+//   目的是在 MCU 上避免动态内存分配——这也是它能在单片机上跑的原因。
+//
+// 【阅读建议】不需要逐行读。要知道的三件事：
+//   1. 求解的是标准 QP：min ½xᵀQx + uᵀRu  s.t.  x_{k+1}=Ax_k+Bu_k, x∈[xmin,xmax]
+//   2. 用 ADMM 迭代（admm.cpp），迭代次数由 tiny_api_constants.hpp 的 max_iter 控制
+//   3. codegen.cpp 能导出纯 C 版本给下位机，但本项目**从未启用**该分支
+//      （CMakeLists 里的 USING_CODEGEN 在全项目没有任何地方定义）
+// =============================================================================
+
 #pragma once
 
 #include <Eigen/Eigen>

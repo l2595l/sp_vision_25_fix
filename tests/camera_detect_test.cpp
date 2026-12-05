@@ -1,3 +1,15 @@
+// =============================================================================
+// camera_detect_test.cpp —— 相机 + 检测（不带跟踪/解算）
+//
+// 【用途】验证"这路相机能不能出图、YOLO 能不能在这个视角下检出装甲板"。
+//   它比 camera_test 多一步推理，比 auto_aim_test 少掉解算和跟踪，
+//   所以出问题时能快速定位是"相机问题"还是"算法问题"。
+//
+// 【用法】
+//   ./build/camera_detect_test configs/sentry.yaml
+//   ./build/camera_detect_test configs/sentry.yaml -t     # 用传统灯条法而不是 YOLO
+// =============================================================================
+
 #include <fmt/core.h>
 
 #include <chrono>

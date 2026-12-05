@@ -1,3 +1,26 @@
+// =============================================================================
+// calibrate_robotworld_handeye.cpp —— 标定 R_gimbal2imubody（IMU 在云台上的安装姿态）
+//
+// 【它和 calibrate_handeye 的分工】
+//   calibrate_handeye          ：已知 R_gimbal2imubody（从 yaml 读），标 R_camera2gimbal
+//   本程序（robotworld_handeye）：**同时**标 R_camera2gimbal 和板在世界系的位置，
+//                                并用它反推 R_gimbal2imubody 是否可信
+//   换句话说：先跑这个拿到可信的 R_gimbal2imubody，再跑那个标相机。
+//
+// 【与 handeye 版本最关键的区别：标定板的坐标定义】
+//   这里标定板是**竖直靠在墙上**的，所以圆心坐标是：
+//     x = 0                                  （板面法向，指向世界 x？不，板在 yz 平面）
+//     y = (-j + width/2) * distance          以板中心为原点
+//     z = (-i + height/2) * distance
+//   而 handeye 版本里板是**平放**的（z=0 平面）。两个程序不能混用标定数据。
+//
+// 【cv::calibrateRobotWorldHandEye 的作用】
+//   输入：每张图的"板在相机系"(rvecs/tvecs) + "世界在云台系"(R_world2gimbal)
+//   输出：R_world2board（板在世界系）、R_gimbal2camera（云台在相机系）
+//   然后取逆得到我们要的 R_camera2gimbal / t_camera2gimbal。
+//   好处：不需要提前知道板放在哪，标定过程自己把"世界原点"定在板上。
+// =============================================================================
+
 #include <fmt/core.h>
 #include <yaml-cpp/yaml.h>
 
@@ -14,6 +37,8 @@ const std::string keys =
   "{config-path c  | configs/calibration.yaml | yaml配置文件路径 }"
   "{@input-folder  | assets/img_with_q        | 输入文件夹路径   }";
 
+// 竖直摆放的标定板：以板中心为原点，y 向右、z 向上（注意 x 恒为 0）
+// ⚠️ 与 calibrate_handeye.cpp 里的版本不同（那边是平放，z=0），不能互换
 std::vector<cv::Point3f> centers_3d(const cv::Size & pattern_size, const float center_distance)
 {
   std::vector<cv::Point3f> centers_3d;
@@ -30,6 +55,7 @@ std::vector<cv::Point3f> centers_3d(const cv::Size & pattern_size, const float c
   return centers_3d;
 }
 
+// 读 "w x y z"（与 capture.cpp 的写出格式对应）
 Eigen::Quaterniond read_q(const std::string & q_path)
 {
   std::ifstream q_file(q_path);
@@ -93,6 +119,8 @@ void load(
     if (!success) continue;
 
     // 计算所需的数据
+    // 注意这里给的是 **world→gimbal**（取逆），因为 calibrateRobotWorldHandEye
+    // 要求输入 "世界在传感器系" 的变换，和 calibrateHandEye 的约定相反
     Eigen::Matrix3d R_world2gimbal = R_gimbal2world.transpose();
     cv::Mat t_world2gimbal = (cv::Mat_<double>(3, 1) << 0, 0, 0);
     cv::Mat R_world2gimbal_cv;
@@ -110,6 +138,8 @@ void load(
   }
 }
 
+// 输出：R_gimbal2imubody（原样回写）+ R_camera2gimbal / t_camera2gimbal
+// 注释里额外给出"板到世界原点的距离"和"板的摆放偏角"——用来判断这次标定是否可信
 void print_yaml(
   const std::vector<double> & R_gimbal2imubody_data, const cv::Mat & R_camera2gimbal,
   const cv::Mat & t_camera2gimbal, const Eigen::Vector3d & camera_ypr, double distance,
@@ -165,6 +195,7 @@ int main(int argc, char * argv[])
     rvecs, tvecs);
 
   // 手眼标定
+  // 参数顺序：(板在相机系 rvec/tvec, 世界在云台系 R/t) → 输出 (世界→板, 云台→相机)
   cv::Mat R_gimbal2camera, t_gimbal2camera;
   cv::Mat R_world2board, t_world2board;
   cv::calibrateRobotWorldHandEye(
@@ -173,7 +204,8 @@ int main(int argc, char * argv[])
   t_gimbal2camera /= 1e3;  // mm to m
   t_world2board /= 1e3;    // mm to m
 
-  // 计算所需的数据
+  // 计算所需的数据：把"云台→相机""世界→板"都取逆，转成项目里统一的方向
+  // 平移的逆变换公式：t_AB = -R_AB · t_BA
   cv::Mat R_camera2gimbal, t_camera2gimbal;
   cv::Mat R_board2world, t_board2world;
   cv::transpose(R_gimbal2camera, R_camera2gimbal);

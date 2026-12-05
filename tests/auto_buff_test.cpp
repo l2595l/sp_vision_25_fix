@@ -1,3 +1,15 @@
+// =============================================================================
+// auto_buff_test.cpp —— 打符（能量机关）全链路离线回放
+//
+// 【它做什么】
+//   读 avi + txt，逐帧跑：Buff_Detector → Buff_Solver → Buff_Target(EKF) → Buff_Aimer
+//   不打下位机，只可视化。用来调打符的时序参数（预测提前量、扇叶切换判定）。
+//
+// 【用法】
+//   ./build/auto_buff_test records/Big/xxx -c configs/sentry.yaml
+//   （input-path 不带扩展名；默认配置是 sentry.yaml，因为打符主要在哨兵上用）
+// =============================================================================
+
 #include <fmt/core.h>
 
 #include <chrono>

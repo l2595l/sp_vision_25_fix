@@ -1,3 +1,15 @@
+// =============================================================================
+// tinympc/tiny_api.cpp —— 【第三方代码（CMU TinyMPC）】
+//
+// tiny_setup / tiny_set_x0 / tiny_set_x_ref / tiny_set_bound_constraints / tiny_solve 的实现。
+//
+// 【本项目实际怎么用】（见 planner.cpp setup_yaw_solver / setup_pitch_solver）
+//   yaw 和 pitch **各开一个独立的求解器**，每个只有 2 个状态（角度、角速度）、
+//   1 个输入（角加速度）。这样规模最小、求解最快，代价是忽略了两个轴的耦合。
+//
+// ⚠️ 只贴了 yaw/pitch 两个典型用法，读这里只需确认"上下界和参考轨迹怎么传进去"。
+// =============================================================================
+
 #include "tiny_api.hpp"
 #include "tiny_api_constants.hpp"
 
