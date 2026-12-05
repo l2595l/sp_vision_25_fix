@@ -21,6 +21,7 @@
 #include <yaml-cpp/yaml.h>
 
 #include <filesystem>
+#include <algorithm>
 #include <opencv2/opencv.hpp>
 
 #include "tools/logger.hpp"
@@ -326,7 +327,17 @@ void Decider::sort(std::vector<DetectionResult> & detection_queue)
   }
 
   // 根据优先级对 DetectionResult 进行排序
-  // ⚠️ 见上面的说明：dr.armors 可能为空，front() 是 UB
+  // 【已修复】原来直接 std::sort，比较函数里访问 a.armors.front().priority。
+  // 而上面 armor_filter 可能把某一路清空（那一路只看到队友/什么都没看到），
+  // 对空 list 调 front() 是未定义行为 —— 四路相机里有一路对着墙是常态，
+  // 所以这是真实存在的崩溃点。
+  // 修法：排序前先剔除空的那几路（同时它们本来也没有任何决策价值）。
+  detection_queue.erase(
+    std::remove_if(
+      detection_queue.begin(), detection_queue.end(),
+      [](const DetectionResult & dr) { return dr.armors.empty(); }),
+    detection_queue.end());
+
   std::sort(
     detection_queue.begin(), detection_queue.end(),
     [](const DetectionResult & a, const DetectionResult & b) {

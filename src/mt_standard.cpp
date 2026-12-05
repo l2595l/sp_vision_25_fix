@@ -121,7 +121,11 @@ int main(int argc, char * argv[])
     std::chrono::steady_clock::time_point t;
 
     while (!exiter.exit()) {
-      if (mode.load() == io::Mode::auto_aim) {
+      // 【已修复】原来只判断 auto_aim，outpost（前哨站）模式会落进 else 空转，
+      // 表现为"切成前哨站模式后视觉完全不动"。
+      // 现在把 outpost 一并纳入自瞄流水线（与 uav.cpp 的处理一致）。
+      // 注意：detect_thread 里的判断必须同步改，否则主线程会在 pop() 上永久阻塞。
+      if (mode.load() == io::Mode::auto_aim || mode.load() == io::Mode::outpost) {
         // camera.read 是阻塞的（队列深度 1，等到新帧才返回）。
         // 这里拿到的 img 是相机驱动 cvtColor 之后的新 Mat，可以安全地传下去。
         camera.read(img, t);
@@ -148,8 +152,8 @@ int main(int argc, char * argv[])
       last_mode = mode.load();
     }
 
-    /// 自瞄
-    if (mode.load() == io::Mode::auto_aim) {
+    /// 自瞄（含前哨站：outpost 与 auto_aim 共用同一条流水线）
+    if (mode.load() == io::Mode::auto_aim || mode.load() == io::Mode::outpost) {
       // ★ debug_pop 而不是 pop：多返回一个 img。
       //   但下面只有被注释掉的 recorder.record 会用到 img——
       //   也就是说现在多拿了一个 cv::Mat（只是引用计数 +1，开销很小，但没意义）。

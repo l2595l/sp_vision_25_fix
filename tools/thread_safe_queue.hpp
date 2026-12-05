@@ -116,12 +116,12 @@ public:
 
     T value = std::move(queue_.front());
     queue_.pop();
-    // ⚠️ 这里 return std::move(value) 是**反模式**：
+    // 【已修复】原来是 `return std::move(value);` —— 这是反模式：
     // 局部变量的 return 本来就会自动走移动（甚至 NRVO 直接构造在返回值位置），
     // 显式 std::move 反而**阻止 NRVO**，可能多一次移动。
-    // 正确写法是 return value;（C++20 起这是明确的规则）。
-    // 这里性能影响极小（都是移动），但值得知道这个坑。
-    return std::move(value);
+    // C++20 起 [stmt.return]/[class.copy.elision] 明确规定这里是隐式移动，
+    // 所以直接 return value; 既正确又可能被优化掉。
+    return value;
   }
 
   // -------------------------------------------------------------------------

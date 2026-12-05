@@ -13,6 +13,8 @@
 #include <fmt/chrono.h>
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 
 #include "tools/img_tools.hpp"
@@ -299,35 +301,20 @@ cv::Point2f YOLO11::get_center_norm(const cv::Mat & bgr_img, const cv::Point2f &
 // ---------------------------------------------------------------------------
 // ★ sort_keypoints：把 4 个无序角点排成 [左上, 右上, 右下, 左下]
 //
-// 这是我认为**最该修**的一处（P0），因为它错得很隐蔽：
+// 【为什么必须排序】
+//   Armor 构造函数按 points[0..3] 的顺序算 center / ratio，
+//   Solver 又按同样顺序做 PnP —— 顺序错了等于把装甲板拧了 90°/180°，
+//   解出的姿态和距离都会错，而且**不报错**，只表现为"偶发打偏"。
 //
-// 做法：
-//   1) 按 y 升序排序，取前两个当「上边两个点」，后两个当「下边两个点」
-//   2) 上边两个按 x 升序 → 左上、右上
-//   3) 下边两个按 x 升序 → 左下、右下
+// 【原实现的问题】
+//   先按 y 排序取前两个当"上边"，隐含假设"倾斜角 < 45°"。
+//   一旦超过（车侧对镜头、近距离仰视、画面边缘畸变），"左上"会被分进下半组，
+//   4 个点排成循环移位，PnP 解出绕视线轴转 90° 的姿态。
 //
-// 为什么会在什么情况下错：
-//   这个分法隐含假设「上边的点的 y 一定比下边的点小」，也就是
-//   **装甲板的倾斜角（roll）必须小于 45°**。一旦超过：
-//     - 车侧对画面时（yaw ≈ 90°）投影出一个很窄的四边形，容易翻
-//     - 近距离仰视时（pitch 大）角点位置会剧烈变形
-//     - 目标在画面边缘时镜头畸变会放大变形
-//   「左上」被分到下半组、「左下」被分到上半组，于是排出来的顺序变成
-//   [左下, 左上, 右上, 右下] —— 一个循环移位。
-//
-// 后果不是崩溃，而是 PnP 解出一个**绕视线轴转了 90° 的姿态**，
-// 或者四个 3D-2D 对应关系错位导致解出的距离/角度完全错误。
-// 症状是「偶发打偏，而且偏得很离谱」，从现象上很难联想到角点排序。
-//
-// 正确做法（按可靠性排序）：
-//   a) 用「中心点 + 角度」排序：算 4 点质心，按 atan2 排序，天然鲁棒
-//   b) 先找「距离最远的两个点」当对角线，再分两侧——利用装甲板是矩形的先验
-//   c) 用叉积判断哪些点在「同一条边」上
-//
-// 顺带一个问题：size != 4 时用 std::cout 打印 "beyond 4!!" 然后 return，
-// 但**没有修正 keypoints**，调用方拿到的是一个顺序未知的 4 点数组，
-// 照样会传进 Armor 构造函数。这里应该抛异常或者让调用方跳过这个目标。
-// 另外用 std::cout 而不是 logger，在实机上根本看不到（stdout 被重定向时）。
+// 【现实现：绕质心极角 + 旋转起点，对任意倾斜角都成立】
+//   1) 按绕质心的极角排序 → 得到正确的**循环顺序**（与倾斜角无关）
+//   2) 把循环旋转到"x+y 最小"的点开头 → 该点即左上
+//   图像坐标 y 轴向下，所以极角递增的顺序恰好是 左上→右上→右下→左下。
 // ---------------------------------------------------------------------------
 void YOLO11::sort_keypoints(std::vector<cv::Point2f> & keypoints)
 {
@@ -336,29 +323,29 @@ void YOLO11::sort_keypoints(std::vector<cv::Point2f> & keypoints)
     return;
   }
 
-  // 第一步：按 y 排序，前两个视为上边
-  std::sort(keypoints.begin(), keypoints.end(), [](const cv::Point2f & a, const cv::Point2f & b) {
-    return a.y < b.y;
-  });
+  // 第一步：质心
+  cv::Point2f center(0, 0);
+  for (const auto & p : keypoints) center += p;
+  center *= 0.25f;
 
-  std::vector<cv::Point2f> top_points = {keypoints[0], keypoints[1]};
-  std::vector<cv::Point2f> bottom_points = {keypoints[2], keypoints[3]};
-
-  // 第二步：上下两组各自按 x 排序
-  std::sort(top_points.begin(), top_points.end(), [](const cv::Point2f & a, const cv::Point2f & b) {
-    return a.x < b.x;
-  });
-
+  // 第二步：按绕质心的极角升序（图像系下即顺时针）
   std::sort(
-    bottom_points.begin(), bottom_points.end(),
-    [](const cv::Point2f & a, const cv::Point2f & b) { return a.x < b.x; });
+    keypoints.begin(), keypoints.end(), [center](const cv::Point2f & a, const cv::Point2f & b) {
+      return std::atan2(a.y - center.y, a.x - center.x) <
+             std::atan2(b.y - center.y, b.x - center.x);
+    });
 
-  // 第三步：按顺时针写回。注意 bottom_points[1] 在前、[0] 在后，
-  // 因为右边那个点的 x 更大。
-  keypoints[0] = top_points[0];     // top-left
-  keypoints[1] = top_points[1];     // top-right
-  keypoints[2] = bottom_points[1];  // bottom-right
-  keypoints[3] = bottom_points[0];  // bottom-left
+  // 第三步：旋转循环，让"左上"排到第一位。
+  // 判据 x+y 最小；平局（正好转 45° 的菱形）时取 y 更小者，保证确定性。
+  auto top_left = std::min_element(
+    keypoints.begin(), keypoints.end(), [](const cv::Point2f & a, const cv::Point2f & b) {
+      if (a.x + a.y < b.x + b.y) return true;
+      if (b.x + b.y < a.x + a.y) return false;
+      return a.y < b.y;
+    });
+  std::rotate(keypoints.begin(), top_left, keypoints.end());
+
+  // 此时顺序即为 TL, TR, BR, BL（凸四边形在图像系下的顺时针）
 }
 
 // ---------------------------------------------------------------------------

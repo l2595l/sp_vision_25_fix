@@ -80,13 +80,11 @@ std::list<Armor> Detector::detect(const cv::Mat & bgr_img, int frame_count)
   // 但场馆灯光一变就要重调——这也是后来全面转向神经网络的原因之一。
   cv::Mat binary_img;
   cv::threshold(gray_img, binary_img, threshold_, 255, cv::THRESH_BINARY);
-  // ★ 这里没有 debug_ 判断，是**无条件**弹窗。
-  // 后果：即使 debug_ = false，也会创建窗口并显示全分辨率二值图。
-  // cv::imshow 本身不阻塞（要配合 waitKey 才阻塞），但每次调用的开销
-  // （格式转换 + 跨进程拷贝到窗口系统）在 130fps 下非常可观，
-  // 而且没有显示器（SSH / 无头服务器）时会直接抛异常。
-  // 这个重载目前只在离线测试里用，所以还没暴雷；一旦有人把它接到主循环就会出事。
-  cv::imshow("binary_img", binary_img);
+  // 【已修复】原来这里是无条件的 cv::imshow，即使 debug_ = false 也会弹窗。
+  // 后果：130fps 下每帧都要做一次格式转换 + 跨进程拷贝到窗口系统；
+  // 无显示器（SSH / 无头服务器）时直接抛异常。
+  // 现在只在 debug_ 打开时显示——和本类其它可视化代码保持一致。
+  if (debug_) cv::imshow("binary_img", binary_img);
 
   // 获取轮廓点
   // RETR_EXTERNAL：只取最外层轮廓。因为灯条是亮块，内部不会有空洞，

@@ -49,17 +49,10 @@ private:
   //   注意它的构造函数里**同时**用 cv::dnn 和 OpenVINO 各加载一次模型
   //   （tiny_resnet.onnx + IR 版本），所以一个 Classifier 就占两份。
   Classifier classifier_;
-  //
-  // Detector：传统灯条法检测器。**在本类里从未被使用**（只有 YOLOV5 的
-  //   use_traditional 分支会用到它），但这里照样构造了 —— 而 Detector 内部
-  //   又持有一个 Classifier！于是又多了两份模型。
-  //
-  //   更要紧的是：detector_(config_path) 没有传第二个参数，
-  //   而 Detector 的默认 debug = **true**。所以构造这个死成员会顺带打开调试模式。
-  //
-  //   结论：YOLOV8 构造时会加载 4 份模型文件（classifier_ 两份 + detector_ 里的两份），
-  //   而其中一半完全用不上。这就是为什么 yolo11 那边把同样的成员删掉了。
-  Detector detector_;
+  // 【优化·已应用】这里原本声明了 `Detector detector_;`（传统灯条法检测器）。
+  // 它在 YOLOV8 里从未被使用，但构造它要额外加载两份模型
+  // （Detector 内部又持有一个 Classifier），而且默认 debug=true。
+  // 已删除该成员：启动少加载 2 份模型、也不会莫名其妙打开调试窗口。
 
   std::string device_, model_path_;
   std::string save_path_, debug_path_;

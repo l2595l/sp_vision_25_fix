@@ -15,6 +15,7 @@
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <random>
 
@@ -27,17 +28,16 @@ namespace auto_aim
 // ---------------------------------------------------------------------------
 // 构造
 //
-// ★ 初始化列表里有三个对象，其中两个是"外挂"：
-//   classifier_  —— 认数字的小 CNN，真正会用
-//   detector_    —— 传统检测器，**本类从不使用**，但构造一份要额外加载两份模型
-//                   （Detector 内部还有自己的 Classifier）。而且没传 debug 参数，
-//                   所以它默认 debug = true。
+// ★ 初始化列表里现在只有两个对象：
+//   classifier_  —— 认数字的小 CNN，真正会用（内部同时加载 cv::dnn 和 OpenVINO 两份）
+//   （原来还有 detector_ —— 传统检测器，本类从不使用，却要额外加载两份模型，
+//     现已删除，见 yolov8.hpp 里的【优化】说明）
 //
 // 这里还 include 了 <omp.h> 和 <random>，但文件里没有用到任何 OpenMP 指令和随机数
 // ——是从别处复制过来的残留。
 // ---------------------------------------------------------------------------
 YOLOV8::YOLOV8(const std::string & config_path, bool debug)
-: classifier_(config_path), detector_(config_path), debug_(debug)
+: classifier_(config_path), debug_(debug)   // 【优化】去掉了从未使用的 detector_（省 2 份模型加载）
 {
   auto yaml = YAML::LoadFile(config_path);
 
@@ -409,12 +409,12 @@ void YOLOV8::draw_detections(
 }
 
 // ---------------------------------------------------------------------------
-// sort_keypoints：和 yolo11.cpp 里那份**逐字相同**，缺陷也一样——
-// 按 y 排序分上下两组，隐含假设倾斜角 < 45°。倾斜更大时会排成循环移位，
-// 导致 PnP 解出错误姿态（详见 yolo11.cpp 里那段长注释）。
+// sort_keypoints：把 4 个角点排成 [左上, 右上, 右下, 左下]
 //
-// 三份完全相同的实现（yolov8 / yolo11 / 无），抽到 YOLOBase 里的成本很低，
-// 但显然作者没做——这也是"三套检测器各自演化"留下的典型重复。
+// 【已修复】原来和 yolo11.cpp 那份逐字相同（按 y 分上下两组），
+// 隐含假设"倾斜角 < 45°"，超出时会排成循环移位、PnP 解出错误姿态。
+// 现在改成"绕质心极角 + 旋转起点"，对任意倾斜成立，且与 yolo11 的实现一致。
+// （这仍是两份重复代码，理想做法是抽到 YOLOBase，见文件头说明）
 // ---------------------------------------------------------------------------
 void YOLOV8::sort_keypoints(std::vector<cv::Point2f> & keypoints)
 {
@@ -423,25 +423,26 @@ void YOLOV8::sort_keypoints(std::vector<cv::Point2f> & keypoints)
     return;
   }
 
-  std::sort(keypoints.begin(), keypoints.end(), [](const cv::Point2f & a, const cv::Point2f & b) {
-    return a.y < b.y;
-  });
+  // 质心
+  cv::Point2f center(0, 0);
+  for (const auto & p : keypoints) center += p;
+  center *= 0.25f;
 
-  std::vector<cv::Point2f> top_points = {keypoints[0], keypoints[1]};
-  std::vector<cv::Point2f> bottom_points = {keypoints[2], keypoints[3]};
-
-  std::sort(top_points.begin(), top_points.end(), [](const cv::Point2f & a, const cv::Point2f & b) {
-    return a.x < b.x;
-  });
-
+  // 绕质心极角升序（图像系 y 向下 → 即顺时针）
   std::sort(
-    bottom_points.begin(), bottom_points.end(),
-    [](const cv::Point2f & a, const cv::Point2f & b) { return a.x < b.x; });
+    keypoints.begin(), keypoints.end(), [center](const cv::Point2f & a, const cv::Point2f & b) {
+      return std::atan2(a.y - center.y, a.x - center.x) <
+             std::atan2(b.y - center.y, b.x - center.x);
+    });
 
-  keypoints[0] = top_points[0];     // top-left
-  keypoints[1] = top_points[1];     // top-right
-  keypoints[2] = bottom_points[1];  // bottom-right
-  keypoints[3] = bottom_points[0];  // bottom-left
+  // 旋转到 x+y 最小者开头（平局取 y 更小），即左上
+  auto top_left = std::min_element(
+    keypoints.begin(), keypoints.end(), [](const cv::Point2f & a, const cv::Point2f & b) {
+      if (a.x + a.y < b.x + b.y) return true;
+      if (b.x + b.y < a.x + a.y) return false;
+      return a.y < b.y;
+    });
+  std::rotate(keypoints.begin(), top_left, keypoints.end());
 }
 
 std::list<Armor> YOLOV8::postprocess(

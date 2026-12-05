@@ -15,6 +15,8 @@
 
 #include "cboard.hpp"
 
+#include <algorithm>
+
 #include "tools/math_tools.hpp"
 #include "tools/yaml.hpp"
 
@@ -161,8 +163,14 @@ void CBoard::send(Command command) const
   frame.data[3] = (int16_t)(command.yaw * 1e4);
   frame.data[4] = (int16_t)(command.pitch * 1e4) >> 8;
   frame.data[5] = (int16_t)(command.pitch * 1e4);
-  frame.data[6] = (int16_t)(command.horizon_distance * 1e4) >> 8;
-  frame.data[7] = (int16_t)(command.horizon_distance * 1e4);
+  // 【已修复】horizon_distance 先钳制到 int16 量程再编码。
+  // 原来直接 (int16_t)(distance * 1e4)：超过 3.2767m 就会回绕成负数
+  // （自瞄常见 4~8m，如果电控拿这个字段做弹道补偿，就会按负距离去算）。
+  // 现在超量程时饱和到上限，语义从"悄悄错"变成"明确到达量程边界"。
+  const double hd = std::clamp(command.horizon_distance, -3.2767, 3.2767);
+  const auto hd_fixed = static_cast<int16_t>(hd * 1e4);
+  frame.data[6] = hd_fixed >> 8;
+  frame.data[7] = hd_fixed;
 
   // 写 CAN 可能失败（总线没起来、缓冲区满、对端不在）。
   // 这里吞掉异常只打 warn，是为了让主循环不因为一次通信失败就退出。
