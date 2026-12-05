@@ -1,3 +1,21 @@
+// ============================================================================
+// crc.cpp —— CRC8 / CRC16 表驱动实现
+//
+// 两个查表版本，都是标准的「反射式」算法：
+//   CRC8 : 初值 0xFF，多项式对应表首项 0x5e（即 CRC-8/MAXIM 那一族）
+//   CRC16: 初值 0xFFFF，表首项 0x1189 说明是 CRC-16/CCITT 的**反射表**
+//          （多项式 0x1021 反射后是 0x8408，用它生成的表第一项就是 0x1189）
+//
+// 表驱动相比逐位计算快 8 倍左右，代价是 512 字节的 ROM/常量区。
+// 对 MCU 来说这是标准做法，对 PC 来说更是无所谓。
+//
+// ⚠️ 一个必须知道的前提：这套 CRC 的参数（多项式、初值、是否反射、是否有
+//    final XOR）必须**和下位机/发送方完全一致**。RM 生态里常见的是
+//    「CRC16/CCITT-FALSE」或「CRC-16/XMODEM」，两者初值和多项式都不同，
+//    混用会导致所有帧校验失败但看不出原因。
+//    校验时如果始终失败，第一件事就是拿同一串字节在两边分别算一遍对比。
+// ============================================================================
+
 #include "crc.hpp"
 
 constexpr uint8_t CRC8_INIT = 0xff;
@@ -47,6 +65,9 @@ const uint16_t CRC16_TABLE[256] = {
 
 namespace tools
 {
+// 逐字节查表：crc8 的高 8 位异或当前字节，作为表索引，结果直接替换 crc8。
+// 注意 while (len--) 里 len 是 uint16_t：如果误传 0，会变成 65535 次循环读越界内存。
+// 这个 API 依赖调用方保证 len >= 1，没有防御。
 uint8_t get_crc8(const uint8_t * data, uint16_t len)
 {
   uint8_t crc8 = CRC8_INIT;
@@ -62,11 +83,16 @@ uint8_t get_crc8(const uint8_t * data, uint16_t len)
   return crc8;
 }
 
+// 校验入参的最后一个字节就是校验位：重算前 len-1 字节，和它比。
 bool check_crc8(const uint8_t * data, uint16_t len)
 {
   return get_crc8(data, len - 1) == data[len - 1];
 }
 
+// CRC16 的逐字节更新：
+//   取「低位字节」异或当前字节作为表索引，然后 (crc >> 8) ^ 表值。
+// 注意是右移 + 低位异或——这就是「反射式」的特征（处理从最低位开始）。
+// 非反射式实现是左移 + 高位异或，两者生成的表完全不同。
 uint16_t get_crc16(const uint8_t * data, uint32_t len)
 {
   uint16_t crc16 = CRC16_INIT;
@@ -82,6 +108,11 @@ uint16_t get_crc16(const uint8_t * data, uint32_t len)
   return crc16;
 }
 
+// 校验整帧：
+//   data[len-1] 是高字节，data[len-2] 是低字节 —— 也就是**小端存放**（低字节在前）。
+//   这个字节序必须和发送方一致。gimbal.cpp 的 send 是直接把结构体的 uint16_t
+//   字段原样发出去，而 x86/ARM 都是小端，所以两边对得上。
+//   （如果哪天换了大端平台，这里不用改，但发送端要改。）
 bool check_crc16(const uint8_t * data, uint32_t len)
 {
   uint16_t crc16 = (data[len - 1] << 8) | data[len - 2];

@@ -1,4 +1,19 @@
-﻿#include <fmt/format.h>
+﻿// ============================================================================
+// auto_buff_debug.cpp —— 【通用 · 打符调试（CAN）】
+//
+// 兵种：不绑定兵种，走 io::CBoard（CAN）
+//
+// 只跑打符链路：Buff_Detector → Solver → SmallTarget/BigTarget → Aimer → cboard.send
+// 完全不涉及 auto_aim（不构造 Solver/Tracker/Aimer 那套自瞄对象）。
+//
+// 用途：能量机关（小符/大符）的识别和预测是最容易调崩的一块，
+// 单独一个程序可以反复跑、反复看，不用被自瞄和打符的模式切换干扰。
+//
+// 注意它只有 io::CBoard，没有 Gimbal 版本 —— 串口云台的打符调试在
+// auto_buff_debug_mpc.cpp。
+// ============================================================================
+
+#include <fmt/format.h>
 
 #include <string>
 
